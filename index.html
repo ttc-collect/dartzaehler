@@ -160,6 +160,18 @@ function multOf(w){
 }
 const MISS=/^(daneben|vorbei|miss|nichts|nix|fehlwurf|abpraller)$/;
 function clean(t){return t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu," ").replace(/\s+/g," ").trim();}
+// Zusammengezogene Ziffern ("439", "2020") in einzelne Felder zerlegen; [] wenn es nicht aufgeht
+function splitDigits(str){
+  if(str.length<=3&&!str.includes("0"))return [...str].map(Number);
+  let best=null; const ok2=n=>(n>=10&&n<=20)||n===25||n===50;
+  (function go(pos,acc){
+    if(acc.length>3||(best&&acc.length>=best.length))return;
+    if(pos===str.length){best=acc.slice();return;}
+    if(pos+2<=str.length){const n=+str.slice(pos,pos+2); if(ok2(n)){acc.push(n);go(pos+2,acc);acc.pop();}}
+    const d=+str[pos]; if(d>=1){acc.push(d);go(pos+1,acc);acc.pop();}
+  })(0,[]);
+  return best||[];
+}
 // Text -> Liste von Darts {n: Feld 0..20|25, m: 1|2|3}
 function parseDarts(text){
   const tok=clean(text).split(" ").filter(Boolean), out=[]; let m=1;
@@ -183,6 +195,7 @@ function parseDarts(text){
     const n=/^\d+$/.test(w)?+w:(w==="ein"||w==="eine"?null:wordNum(w));
     if(n===null)continue;
     if((n===2||n===3)&&/^(mal|x)$/.test(tok[i+1]||"")){m=n;i++;continue;}
+    if(/^\d+$/.test(w)&&(n>20&&n!==25&&n!==50||w.length>2)){ for(const part of splitDigits(w))push(part,m); continue; }
     push(n,m);
   }
   return out;
