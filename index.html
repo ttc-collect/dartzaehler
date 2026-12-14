@@ -91,7 +91,7 @@ body.playing .many .card .st{font-size:11px}
 <body>
 <main>
   <h1>Dart<span>zähler</span></h1>
-  <p class="dim" id="ver">Version 12 · 14.12. 14:43</p>
+  <p class="dim" id="ver">Version 13 · 14.12. 14:50</p>
 
   <section id="setup">
     <div class="panel">
@@ -107,6 +107,14 @@ body.playing .many .card .st{font-size:11px}
       </div>
       <button id="btnStart" class="primary">Spiel starten</button>
       <button id="btnResume" hidden>Laufendes Spiel fortsetzen</button>
+    </div>
+    <div class="panel">
+      <button id="btnArch">Statistik über alle Spiele</button>
+      <div id="archPanel" hidden style="display:flex;flex-direction:column;gap:10px">
+        <p class="dim" id="archEmpty">Noch keine Spiele gespeichert.</p>
+        <div class="tbl" id="archWrap"><table id="archTable"></table></div>
+        <button id="btnArchDel" class="warn">Gesamte Statistik löschen</button>
+      </div>
     </div>
     <div class="panel">
       <p><strong>So sagst du an</strong></p>
@@ -142,8 +150,10 @@ body.playing .many .card .st{font-size:11px}
       <button id="btnStats">Statistik</button>
     </div>
     <div class="panel" id="statsPanel" hidden>
-      <p><strong>Statistik</strong> <span class="dim">alle Legs dieser Runde</span></p>
+      <p><strong>Dieses Spiel</strong> <span class="dim">alle Legs seit Spielstart</span></p>
       <div class="tbl"><table id="statsTable"></table></div>
+      <p><strong>Alle Spiele</strong> <span class="dim">auf diesem Gerät, je Spielername</span></p>
+      <div class="tbl"><table id="statsAll"></table></div>
     </div>
     <button id="btnEnd" class="warn">Spiel beenden</button>
     <p class="dim">Tippe auf eine Spielerkarte, um vor einer Aufnahme festzulegen, wer wirft.</p>
@@ -278,6 +288,14 @@ function stats(legs,nP){
   }
   return st;
 }
+// Statistik b in den Dauerspeicher-Eintrag a einrechnen
+function mergeStats(a,b){
+  for(const k of ["darts","pts","f9d","f9p","c180","c140","c100","c60","T","D","S","miss","bust","dbl","legs"])a[k]=(a[k]||0)+(b[k]||0);
+  a.hi=Math.max(a.hi||0,b.hi||0); a.hiOut=Math.max(a.hiOut||0,b.hiOut||0);
+  if(b.best&&(!a.best||b.best<a.best))a.best=b.best; a.best=a.best||0;
+  a.fields=a.fields||{}; for(const k in b.fields)a.fields[k]=(a.fields[k]||0)+b.fields[k];
+  return a;
+}
 //LOGIC-END
 </script>
 
@@ -288,6 +306,22 @@ const LS="dartzaehler.schlank.v1";
 let S={players:["Spieler 1","Spieler 2"],start:501,doubleOut:true,say:false,finishCall:false,music:5,legs:[],events:[],starter:0,running:false};
 try{const raw=JSON.parse(localStorage.getItem(LS)||"null"); if(raw&&Array.isArray(raw.players))S=Object.assign(S,raw);}catch(e){}
 function save(){try{localStorage.setItem(LS,JSON.stringify(S));}catch(e){}}
+// Statistik über alle Spiele, je Spielername, dauerhaft auf diesem Gerät
+const LSA="dartzaehler.archiv.v1"; let A={};
+try{A=JSON.parse(localStorage.getItem(LSA)||"{}")||{};}catch(e){}
+const akey=n=>n.trim().toLowerCase();
+function archiveLeg(visits){
+  if(!visits.length)return;
+  const st=stats([{visits}],S.players.length);
+  S.players.forEach((name,i)=>{ if(!st[i].darts)return; const e=A[akey(name)]||(A[akey(name)]={played:0}); mergeStats(e,st[i]); e.played++; e.name=name; });
+  try{localStorage.setItem(LSA,JSON.stringify(A));}catch(e){}
+}
+// Alle Spiele inklusive des laufenden, noch nicht abgelegten Legs
+function allTime(names,r){
+  const cur=r?stats([{visits:r.cur?r.visits.concat([r.cur]):r.visits}],S.players.length):null;
+  return names.map(name=>{ const e=mergeStats({played:0},A[akey(name)]||{}); e.played=(A[akey(name)]||{}).played||0;
+    const i=cur?S.players.indexOf(name):-1; if(i>=0&&cur[i].darts){mergeStats(e,cur[i]);e.played++;} return e; });
+}
 const R=()=>replay(S.events,S.players.length,S.start,S.doubleOut,S.starter);
 let seen={}; // Zwischenstände je Ansage
 let mult=1, listening=false, rec=null, recActive=false, wake=null, actx=null, outPending=0, outChain=Promise.resolve();
@@ -447,30 +481,37 @@ function render(){
     const c=document.createElement("button");c.className="card"+(i===r.turn&&r.winner<0?" up":"");
     const nm=document.createElement("div");nm.className="nm";nm.append(name);
     const em=document.createElement("em");em.textContent=S.legs.filter(l=>l.winner===i).length+(many?" L":" Legs");nm.append(em);
+    const s=st[i], av=document.createElement("div");av.className="st";av.textContent="Ø "+(s.darts?(s.pts/s.darts*3).toFixed(1):"–");
     const rest=document.createElement("div");rest.className="rest";rest.textContent=r.rest[i];
     const dr=document.createElement("div");dr.className="dr";
     let v=r.cur&&r.cur.p===i?r.cur:null; if(!v)for(let k=r.visits.length-1;k>=0;k--)if(r.visits[k].p===i){v=r.visits[k];break;}
     for(let k=0;k<3;k++){const sp=document.createElement("span");sp.textContent=v&&v.darts[k]?label(v.darts[k]):"";dr.append(sp);}
-    const s=st[i], sd=document.createElement("div");sd.className="st";
-    sd.textContent="Ø "+(s.darts?(s.pts/s.darts*3).toFixed(1):"–")+(v&&v!==r.cur&&!many?" · zuletzt "+(v.bust?"Bust":vScore(v)):"");
-    c.append(nm,rest,dr,sd);c.onclick=()=>setTurn(i);C.append(c);
+    const sd=document.createElement("div");sd.className="st";
+    sd.textContent=v&&v!==r.cur&&!many?"zuletzt "+(v.bust?"Bust":vScore(v)):"";
+    c.append(nm,av,rest,dr); if(sd.textContent)c.append(sd);c.onclick=()=>setTurn(i);C.append(c);
   });
   $("btnUndo").disabled=!S.events.some(e=>e.turn===undefined);
-  if(!$("statsPanel").hidden)renderStats(st);
+  if(!$("statsPanel").hidden){ fillTable($("statsTable"),S.players,st,false); fillTable($("statsAll"),S.players,allTime(S.players,r),true); }
 }
-function renderStats(st){
-  const T=$("statsTable");T.textContent="";
+function fillTable(T,names,st,all){
+  T.textContent="";
   const f=(x,d=1)=>isFinite(x)?x.toFixed(d):"–";
-  const top=s=>Object.entries(s.fields).sort((a,b)=>b[1]-a[1]).slice(0,3).map(e=>e[0]+" ×"+e[1]).join(", ")||"–";
-  const rows=[["Legs",s=>s.legs],["3-Dart-Average",s=>f(s.pts/s.darts*3)],["First-9-Average",s=>f(s.f9p/s.f9d*3)],
+  const top=s=>Object.entries(s.fields||{}).sort((a,b)=>b[1]-a[1]).slice(0,3).map(e=>e[0]+" ×"+e[1]).join(", ")||"–";
+  const rows=[["Legs gewonnen",s=>s.legs],["3-Dart-Average",s=>f(s.pts/s.darts*3)],["First-9-Average",s=>f(s.f9p/s.f9d*3)],
     ["Darts geworfen",s=>s.darts],["Höchste Aufnahme",s=>s.hi],["180er",s=>s.c180],["140+",s=>s.c140],["100+",s=>s.c100],["60+",s=>s.c60],
     ["Triple-Quote",s=>s.darts?f(s.T/s.darts*100,0)+" %":"–"],["Triples / Doubles",s=>s.T+" / "+s.D],["Daneben",s=>s.miss],["Überworfen",s=>s.bust],
-    ["Checkout-Quote",s=>S.doubleOut&&s.dbl?f(s.legs/s.dbl*100,0)+" % ("+s.legs+"/"+s.dbl+")":"–"],
+    ["Checkout-Quote",s=>s.dbl?f(s.legs/s.dbl*100,0)+" % ("+s.legs+"/"+s.dbl+")":"–"],
     ["Höchstes Finish",s=>s.hiOut||"–"],["Kürzestes Leg",s=>s.best?s.best+" Darts":"–"],["Häufigste Felder",top]];
+  if(all)rows.unshift(["Legs gespielt",s=>s.played]);
   const head=T.createTHead().insertRow();head.append(document.createElement("th"));
-  for(const n of S.players){const th=document.createElement("th");th.textContent=n;head.append(th);}
+  for(const n of names){const th=document.createElement("th");th.textContent=n;head.append(th);}
   const B=T.createTBody();
-  for(const [name,fn] of rows){const tr=B.insertRow();tr.insertCell().textContent=name;for(const s of st)tr.insertCell().textContent=fn(s);}
+  for(const [name,fn] of rows){const tr=B.insertRow();tr.insertCell().textContent=name;for(const x of st)tr.insertCell().textContent=fn(x);}
+}
+function renderArchive(){
+  const names=Object.values(A).sort((a,b)=>(b.darts||0)-(a.darts||0)).map(e=>e.name);
+  $("archEmpty").hidden=names.length>0; $("archWrap").hidden=!names.length; $("btnArchDel").hidden=!names.length;
+  if(names.length)fillTable($("archTable"),names,allTime(names,null),true);
 }
 function buildPad(){
   const M=$("mult");
@@ -508,6 +549,7 @@ async function enter(){unlockAudio();show(true);render();syncSound();startRec();
 $("btnAdd").onclick=()=>{S.players.push("Spieler "+(S.players.length+1));S.running=false;save();renderSetup();};
 $("btnStart").onclick=()=>{
   S.start=+$("selStart").value;S.doubleOut=$("chkDouble").checked;S.say=$("chkSay").checked;
+  if(S.running&&S.events.length){const r=R();archiveLeg(r.cur?r.visits.concat([r.cur]):r.visits);} // angefangenes Leg des alten Spiels mitzählen
   S.legs=[];S.events=[];S.starter=0;S.running=true;save();enter();
 };
 $("btnResume").onclick=()=>{S.say=$("chkSay").checked;save();enter();if(R().winner>=0)$("win").classList.add("show");};
@@ -515,10 +557,15 @@ $("btnUndo").onclick=undo;
 $("btnMic").onclick=()=>listening?stopRec():startRec();
 $("btnStats").onclick=()=>{const p=$("statsPanel");p.hidden=!p.hidden;render();if(!p.hidden)p.scrollIntoView({behavior:"smooth"});};
 $("btnEnd").onclick=()=>{stopRec();try{wake&&wake.release();}catch(e){}show(false);renderSetup();};
-$("btnNextLeg").onclick=()=>{const r=R();S.legs.push({visits:r.visits,winner:r.winner});S.events=[];S.starter=(S.starter+1)%S.players.length;save();$("win").classList.remove("show");render();};
+$("btnNextLeg").onclick=()=>{const r=R();archiveLeg(r.visits);S.legs.push({visits:r.visits,winner:r.winner});S.events=[];S.starter=(S.starter+1)%S.players.length;save();$("win").classList.remove("show");render();};
 $("btnWinUndo").onclick=()=>{$("win").classList.remove("show");undo();};
 document.addEventListener("visibilitychange",async()=>{ if(!document.hidden&&!$("game").hidden){try{wake=await navigator.wakeLock?.request("screen");}catch(e){} recActive=false;kick();} });
 
+$("btnArch").onclick=()=>{const p=$("archPanel");p.hidden=!p.hidden;if(!p.hidden)renderArchive();};
+let delArmed=0;
+$("btnArchDel").onclick=()=>{ const b=$("btnArchDel");
+  if(Date.now()-delArmed<4000){A={};try{localStorage.removeItem(LSA);}catch(e){} b.textContent="Gesamte Statistik löschen";delArmed=0;renderArchive();}
+  else{delArmed=Date.now();b.textContent="Wirklich löschen? Noch einmal tippen";setTimeout(()=>{if(delArmed){delArmed=0;b.textContent="Gesamte Statistik löschen";}},4000);} };
 buildPad();buildSound();renderSetup();show(false);
 </script>
 </body>
