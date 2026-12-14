@@ -60,7 +60,7 @@ label{font-size:14px;color:var(--dim);display:flex;gap:8px;align-items:center}
 @keyframes pulse{50%{opacity:.35}}
 .heard b{color:var(--brass)}
 .mult{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.pad{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.pad{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
 .pad button{font:600 20px var(--display);padding:10px 0}
 .pad .wide{grid-column:span 3}
 .tbl{overflow-x:auto}
@@ -87,8 +87,11 @@ body.playing .many .card .dr{gap:3px}
 body.playing .many .card .dr span{font-size:13px;min-height:20px}
 body.playing .many .card .st{font-size:11px}
 .padpanel{padding:10px;gap:8px}
-.padpanel .mult button{padding:8px 0}
-.padpanel .pad button{padding:7px 0}
+.padpanel .mult button{padding:10px 0;font-size:18px}
+.padpanel .pad button{padding:12px 0;font-size:34px;line-height:1.15}
+.cards.many + .padpanel .pad button{padding:5px 0;font-size:30px}
+.cards.many + .padpanel .mult button{padding:7px 0}
+.padpanel .pad button:nth-last-child(-n+2){font-size:22px!important}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -96,7 +99,7 @@ body.playing .many .card .st{font-size:11px}
 <body>
 <main>
   <h1>Dart<span>zähler</span></h1>
-  <p class="dim" id="ver">Version 14 · 14.12. 15:05</p>
+  <p class="dim" id="ver">Version 15 · 14.12. 15:12</p>
 
   <section id="setup">
     <div class="panel">
