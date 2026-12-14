@@ -91,7 +91,7 @@ body.playing .many .card .st{font-size:11px}
 <body>
 <main>
   <h1>Dart<span>zähler</span></h1>
-  <p class="dim" id="ver">Version 11 · 14.12. 14:40</p>
+  <p class="dim" id="ver">Version 12 · 14.12. 14:43</p>
 
   <section id="setup">
     <div class="panel">
@@ -134,7 +134,7 @@ body.playing .many .card .st{font-size:11px}
         <button id="btnJingle" hidden>Zurück zum Standard</button>
       </div>
       <input type="file" id="musicFile" accept="audio/*" hidden>
-      <p class="dim" id="musicName">Aktuell: Standard-Jingle</p>
+      <p class="dim" id="musicName" hidden></p>
     </div>
     <div class="row">
       <button id="btnUndo">↶ Dart zurück</button>
@@ -375,11 +375,11 @@ async function idbDo(mode,fn){ const d=await idb(); return new Promise((res,rej)
 async function useMusic(blob,name){
   actx=actx||new (window.AudioContext||window.webkitAudioContext)();
   musicBuf=await actx.decodeAudioData(await blob.arrayBuffer());
-  $("musicName").textContent="Aktuell: "+name; $("btnJingle").hidden=false;
+  $("musicName").hidden=true; $("btnJingle").hidden=false;
 }
 // Standard: musik.mp3 neben der Seite, falls vorhanden; sonst der eingebaute Jingle
 async function defaultMusic(){
-  musicBuf=null; $("btnJingle").hidden=true; $("musicName").textContent="Aktuell: Standard-Jingle";
+  musicBuf=null; $("btnJingle").hidden=true; $("musicName").hidden=true;
   try{ const r=await fetch("musik.mp3"); if(r.ok){ await useMusic(await r.blob(),"Standard-Musik"); $("btnJingle").hidden=true; } }catch(e){}
 }
 async function restoreMusic(){
@@ -490,7 +490,7 @@ function buildSound(){
   $("btnPick").onclick=()=>$("musicFile").click();
   $("musicFile").onchange=async e=>{ const f=e.target.files[0]; if(!f)return; unlockAudio();
     try{ await useMusic(f,f.name); await idbDo("readwrite",st=>st.put({blob:f,name:f.name},"music")); if(!S.music){S.music=5;save();syncSound();} output(Math.min(S.music,5),""); }
-    catch(err){ $("musicName").textContent="Diese Datei konnte nicht gelesen werden. Bitte eine MP3 wählen."; }
+    catch(err){ $("musicName").textContent="Diese Datei konnte nicht gelesen werden. Bitte eine MP3 wählen."; $("musicName").hidden=false; }
     e.target.value=""; };
   $("btnJingle").onclick=async()=>{ try{await idbDo("readwrite",st=>st.delete("music"));}catch(e){} await defaultMusic(); };
   restoreMusic();
