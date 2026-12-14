@@ -74,7 +74,7 @@ thead th{color:var(--ink);font-weight:600}
 <body>
 <main>
   <h1>Dart<span>zähler</span></h1>
-  <p class="dim" id="ver">Version 4 · 14.12. 13:56</p>
+  <p class="dim" id="ver">Version 5 · 14.12. 14:12</p>
 
   <section id="setup">
     <div class="panel">
@@ -108,6 +108,12 @@ thead th{color:var(--ink);font-weight:600}
       <p class="dim">Liest ab 170 Rest vor, wer dran ist und wie viel er noch braucht.</p>
       <p class="dim" id="musicLbl">Musik bei Aufnahmen ab 100 Punkten</p>
       <div class="mult" id="musicSel" role="group" aria-labelledby="musicLbl"></div>
+      <div class="row">
+        <button id="btnPick">Eigene Musik wählen</button>
+        <button id="btnJingle" hidden>Standard-Jingle</button>
+      </div>
+      <input type="file" id="musicFile" accept="audio/*" hidden>
+      <p class="dim" id="musicName">Aktuell: Standard-Jingle</p>
     </div>
     <div class="panel">
       <div class="mult" id="mult"></div>
@@ -333,6 +339,16 @@ function stopRec(){listening=false; try{rec&&rec.abort();}catch(e){} micUI();}
 
 /* ===================== Ton: Musik und Ansagen ===================== */
 function unlockAudio(){ try{ actx=actx||new (window.AudioContext||window.webkitAudioContext)(); actx.resume(); }catch(e){} }
+// Eigene Musikdatei: bleibt nur auf diesem Gerät gespeichert (IndexedDB), wird nirgends hochgeladen
+let musicBuf=null;
+function idb(){ return new Promise((res,rej)=>{ const r=indexedDB.open("dartzaehler",1); r.onupgradeneeded=()=>r.result.createObjectStore("files"); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); }
+async function idbDo(mode,fn){ const d=await idb(); return new Promise((res,rej)=>{ const t=d.transaction("files",mode), q=fn(t.objectStore("files")); t.oncomplete=()=>res(q.result); t.onerror=()=>rej(t.error); }); }
+async function useMusic(blob,name){
+  actx=actx||new (window.AudioContext||window.webkitAudioContext)();
+  musicBuf=await actx.decodeAudioData(await blob.arrayBuffer());
+  $("musicName").textContent="Aktuell: "+name; $("btnJingle").hidden=false;
+}
+async function restoreMusic(){ try{ const m=await idbDo("readonly",st=>st.get("music")); if(m&&m.blob)await useMusic(m.blob,m.name); }catch(e){} }
 // Musik und Ansage nacheinander abspielen; solange ist das Mikro pausiert, damit es sich nicht selbst hört
 function output(musicSec,text){
   if(!musicSec&&!text)return;
@@ -357,6 +373,10 @@ function playMusic(sec){ return new Promise(res=>{
       g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(0.001,t+dur); o.connect(g); g.connect(G); o.start(t); o.stop(t+dur+0.02); };
     const kick=t=>{ const o=actx.createOscillator(), g=actx.createGain(); o.frequency.setValueAtTime(150,t); o.frequency.exponentialRampToValueAtTime(45,t+0.12);
       g.gain.setValueAtTime(0.9,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.16); o.connect(g); g.connect(G); o.start(t); o.stop(t+0.18); };
+    if(musicBuf){ // eigene Musik: vom Anfang, bei kurzer Datei in Schleife
+      const src=actx.createBufferSource(); src.buffer=musicBuf; src.loop=musicBuf.duration<sec; src.connect(G); src.start(t0); src.stop(t0+sec+0.05);
+      setTimeout(()=>{ try{G.disconnect();}catch(e){} res(); },sec*1000+120); return;
+    }
     const step=60/140/2; // Achtel bei 140 bpm
     const lead=[72,76,79,84,79,76,79,84, 74,77,81,86,81,77,81,86, 72,76,79,84,79,76,79,84, 79,83,86,91,86,83,79,74];
     const bass=[36,38,36,43];
@@ -429,6 +449,13 @@ function buildSound(){
     b.onclick=()=>{S.music=v;save();syncSound();unlockAudio();};$("musicSel").append(b);});
   $("btnFinish").onclick=()=>{S.finishCall=!S.finishCall;save();syncSound();
     if(S.finishCall){const r=R(), rr=r.rest[r.turn]; if(r.winner<0&&!r.cur&&rr<=170)output(0,S.players[r.turn]+", "+rr+" Rest");}};
+  $("btnPick").onclick=()=>$("musicFile").click();
+  $("musicFile").onchange=async e=>{ const f=e.target.files[0]; if(!f)return; unlockAudio();
+    try{ await useMusic(f,f.name); await idbDo("readwrite",st=>st.put({blob:f,name:f.name},"music")); if(!S.music){S.music=5;save();syncSound();} output(Math.min(S.music,5),""); }
+    catch(err){ $("musicName").textContent="Diese Datei konnte nicht gelesen werden. Bitte eine MP3 wählen."; }
+    e.target.value=""; };
+  $("btnJingle").onclick=async()=>{ musicBuf=null; $("btnJingle").hidden=true; $("musicName").textContent="Aktuell: Standard-Jingle"; try{await idbDo("readwrite",st=>st.delete("music"));}catch(e){} };
+  restoreMusic();
   syncSound();
 }
 function syncSound(){
