@@ -74,7 +74,7 @@ thead th{color:var(--ink);font-weight:600}
 <body>
 <main>
   <h1>Dart<span>zähler</span></h1>
-  <p class="dim" id="ver">Version 6 · 14.12. 14:15</p>
+  <p class="dim" id="ver">Version 7 · 14.12. 14:19</p>
 
   <section id="setup">
     <div class="panel">
@@ -107,7 +107,7 @@ thead th{color:var(--ink);font-weight:600}
       <button id="btnFinish" aria-pressed="false">Finish-Ansage: aus</button>
       <p class="dim">Liest ab 170 Rest vor, wer dran ist und wie viel er noch braucht.</p>
       <p class="dim" id="musicLbl">Musik bei Aufnahmen ab 100 Punkten</p>
-      <div class="mult" id="musicSel" role="group" aria-labelledby="musicLbl"></div>
+      <div class="mult" id="musicSel" role="group" aria-labelledby="musicLbl" style="grid-template-columns:repeat(2,1fr)"></div>
       <div class="row">
         <button id="btnPick">Eigene Musik wählen</button>
         <button id="btnJingle" hidden>Zurück zum Standard</button>
@@ -453,7 +453,7 @@ function buildPad(){
   syncMult();
 }
 function buildSound(){
-  [["Aus",0],["5 Sekunden",5],["10 Sekunden",10]].forEach(([t,v])=>{const b=document.createElement("button");b.textContent=t;b.dataset.v=v;
+  [["Aus",0],["5 Sekunden",5],["10 Sekunden",10],["20 Sekunden",20]].forEach(([t,v])=>{const b=document.createElement("button");b.textContent=t;b.dataset.v=v;
     b.onclick=()=>{S.music=v;save();syncSound();unlockAudio();};$("musicSel").append(b);});
   $("btnFinish").onclick=()=>{S.finishCall=!S.finishCall;save();syncSound();
     if(S.finishCall){const r=R(), rr=r.rest[r.turn]; if(r.winner<0&&!r.cur&&rr<=170)output(0,S.players[r.turn]+", "+rr+" Rest");}};
