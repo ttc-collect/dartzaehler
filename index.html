@@ -84,7 +84,7 @@ body.playing .card .dr span{font-size:18px;min-height:26px}
 <body>
 <main>
   <h1>Dart<span>zähler</span></h1>
-  <p class="dim" id="ver">Version 9 · 14.12. 14:28</p>
+  <p class="dim" id="ver">Version 10 · 14.12. 14:34</p>
 
   <section id="setup">
     <div class="panel">
@@ -178,19 +178,24 @@ function multOf(w){
 const MISS=/^(daneben|vorbei|miss|nichts|nix|fehlwurf|abpraller)$/;
 function clean(t){return t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu," ").replace(/\s+/g," ").trim();}
 // Zusammengezogene Ziffern ("439", "2020") in einzelne Felder zerlegen; [] wenn es nicht aufgeht
-function splitDigits(str){
-  if(str.length<=3&&!str.includes("0"))return [...str].map(Number);
-  let best=null; const ok2=n=>(n>=10&&n<=20)||n===25||n===50;
+function splitDigits(str,want){
+  const ok2=n=>(n>=10&&n<=20)||n===25||n===50, all=[];
   (function go(pos,acc){
-    if(acc.length>3||(best&&acc.length>=best.length))return;
-    if(pos===str.length){best=acc.slice();return;}
+    if(acc.length>3)return;
+    if(pos===str.length){all.push(acc.slice());return;}
     if(pos+2<=str.length){const n=+str.slice(pos,pos+2); if(ok2(n)){acc.push(n);go(pos+2,acc);acc.pop();}}
     const d=+str[pos]; if(d>=1){acc.push(d);go(pos+1,acc);acc.pop();}
   })(0,[]);
-  return best||[];
+  if(!all.length)return [];
+  // 0. nur zweistellige Felder, wenn es so aufgeht; 1. genau so viele Darts, wie in der Aufnahme noch fehlen; 2. bis drei Ziffern einzeln; 3. möglichst wenige Teile
+  const tens=all.find(x=>x.every(n=>n>=10)&&(!want||x.length<=want)); if(tens)return tens; // "1919" bleibt 19, 19
+  const exact=want?all.find(x=>x.length===want):null; if(exact)return exact;
+  if(str.length<=3&&!str.includes("0")&&(!want||want>=str.length))return [...str].map(Number);
+  const fit=want?all.filter(x=>x.length<=want):all;
+  return (fit.length?fit:all).reduce((m,x)=>x.length<m.length?x:m);
 }
 // Text -> Liste von Darts {n: Feld 0..20|25, m: 1|2|3}
-function parseDarts(text){
+function parseDarts(text,want){
   const tok=clean(text).split(" ").filter(Boolean), out=[]; let m=1;
   const push=(n,mm)=>{ m=1;
     if(n===0)out.push({n:0,m:1});
@@ -212,7 +217,7 @@ function parseDarts(text){
     const n=/^\d+$/.test(w)?+w:(w==="ein"||w==="eine"?null:wordNum(w));
     if(n===null)continue;
     if((n===2||n===3)&&/^(mal|x)$/.test(tok[i+1]||"")){m=n;i++;continue;}
-    if(/^\d+$/.test(w)&&(n>20&&n!==25&&n!==50||w.length>2)){ for(const part of splitDigits(w))push(part,m); continue; }
+    if(/^\d+$/.test(w)&&(n>20&&n!==25&&n!==50||w.length>2)){ for(const part of splitDigits(w,want&&i===tok.length-1?Math.max(0,want-out.length):0))push(part,m); continue; }
     push(n,m);
   }
   return out;
@@ -275,6 +280,7 @@ let S={players:["Spieler 1","Spieler 2"],start:501,doubleOut:true,say:false,fini
 try{const raw=JSON.parse(localStorage.getItem(LS)||"null"); if(raw&&Array.isArray(raw.players))S=Object.assign(S,raw);}catch(e){}
 function save(){try{localStorage.setItem(LS,JSON.stringify(S));}catch(e){}}
 const R=()=>replay(S.events,S.players.length,S.start,S.doubleOut,S.starter);
+let seen={}; // Zwischenstände je Ansage
 let mult=1, listening=false, rec=null, recActive=false, wake=null, actx=null, outPending=0, outChain=Promise.resolve();
 const blocked=()=>outPending>0; // Ton läuft: Mikro pausiert
 
@@ -305,21 +311,21 @@ function addDarts(list,note){
 }
 function undo(){ if(!S.events.length)return; S.events.pop(); while(S.events.length&&S.events[S.events.length-1].turn!==undefined)S.events.pop(); save(); render(); }
 function setTurn(i){ const r=R(); if(r.cur||r.winner>=0||r.turn===i)return; S.events.push({turn:i}); save(); render(); }
-function onSpeech(alts){
-  // erste verwertbare Deutung nehmen ...
+function onSpeech(alts,interim){
+  const r0=R(), want=3-(r0.cur?r0.cur.darts.length:0); // so viele Darts fehlen in dieser Aufnahme noch
   let best=null;
   for(const text of alts){
     if(isUndo(text)){undo();heard("„"+text+"“","Letzter Dart zurückgenommen.");return;}
-    const who=findName(text,S.players), darts=parseDarts(text);
+    const who=findName(text,S.players), darts=parseDarts(text,want);
     if(who>=0||darts.length){best={text,who,darts};break;}
   }
-  if(!best){heard("„"+alts[0]+"“","Nicht verstanden.");return;}
-  // ... aber eine spätere vorziehen, wenn sie dieselben Darts plus weitere enthält (z. B. "2020" gegen "20 20 20")
+  if(!best){heard("„"+alts.slice(0,3).join(" | ")+"“","Nicht verstanden.");return;}
+  // Andere Deutungen und Zwischenstände vorziehen, wenn sie dieselben Darts plus weitere enthalten (z. B. "2020" gegen "20 20 20")
   const sub=(a,b)=>{let i=0;for(const d of b)if(i<a.length&&a[i].n===d.n&&a[i].m===d.m)i++;return i===a.length;};
-  for(const text of alts){ const darts=parseDarts(text);
-    if(darts.length>best.darts.length&&darts.length<=3&&sub(best.darts,darts))best={text,who:best.who,darts}; }
+  for(const text of alts.concat(interim||[])){ const darts=parseDarts(text,want);
+    if(darts.length>best.darts.length&&darts.length<=want&&sub(best.darts,darts))best={text,who:best.who,darts}; }
   if(best.who>=0)setTurn(best.who);
-  if(best.darts.length)addDarts(best.darts,"„"+best.text+"“"); else heard("„"+best.text+"“",S.players[best.who]+" wirft.");
+  if(best.darts.length)addDarts(best.darts,"„"+best.text+"“"+(alts.length>1?" · gehört: "+alts.slice(0,4).join(" | "):"")); else heard("„"+best.text+"“",S.players[best.who]+" wirft.");
 }
 function heard(a,b){const h=$("heard");h.textContent="";const s=document.createElement("b");s.textContent=b;h.append(s," ",a||"");}
 
@@ -336,11 +342,11 @@ function startRec(){
   listening=true;
   if(!rec){
     rec=new SR(); rec.lang="de-DE"; rec.continuous=true; rec.interimResults=true; rec.maxAlternatives=8;
-    rec.onstart=()=>{recActive=true;};
+    rec.onstart=()=>{recActive=true;seen={};};
     rec.onresult=e=>{ for(let i=e.resultIndex;i<e.results.length;i++){ const r=e.results[i];
-      if(!r.isFinal){ if(r[0]&&r[0].transcript.trim())micUI("Höre: "+r[0].transcript.trim()); continue; }
+      if(!r.isFinal){ const tx=r[0]?r[0].transcript.trim():""; if(tx){micUI("Höre: "+tx);(seen[i]=seen[i]||[]).includes(tx)||seen[i].push(tx);} continue; }
       const alts=[]; for(let k=0;k<r.length;k++)if(r[k].transcript.trim())alts.push(r[k].transcript.trim());
-      micUI(); if(alts.length)onSpeech(alts); } };
+      micUI(); if(alts.length)onSpeech(alts,seen[i]); delete seen[i]; } };
     rec.onerror=e=>{ if(e.error==="not-allowed"||e.error==="service-not-allowed"){listening=false;micUI("Kein Zugriff aufs Mikrofon. Bitte in den Website-Einstellungen von Chrome erlauben.");}
       else if(e.error==="network"){micUI("Spracherkennung braucht Internet. Verbindung prüfen.");} };
     rec.onend=()=>{ recActive=false; setTimeout(kick,50); }; // sofort wieder zuhören, damit nichts verloren geht
