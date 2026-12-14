@@ -103,6 +103,12 @@ thead th{color:var(--ink);font-weight:600}
       <p class="heard" id="heard">&nbsp;</p>
     </div>
     <div class="panel">
+      <button id="btnFinish" aria-pressed="false">Finish-Ansage: aus</button>
+      <p class="dim">Liest ab 170 Rest vor, wer dran ist und wie viel er noch braucht.</p>
+      <p class="dim" id="musicLbl">Musik bei Aufnahmen ab 100 Punkten</p>
+      <div class="mult" id="musicSel" role="group" aria-labelledby="musicLbl"></div>
+    </div>
+    <div class="panel">
       <div class="mult" id="mult"></div>
       <div class="pad" id="pad"></div>
     </div>
@@ -140,7 +146,18 @@ function wordNum(s){
 }
 const MULT={triple:3,tripel:3,trippel:3,tribble:3,treble:3,dreifach:3,dreifache:3,dreier:3,t:3,
   doppel:2,doppelt:2,doppelte:2,doppelter:2,double:2,dobbel:2,zweifach:2,d:2,
+  tripple:3,tribbel:3,triebel:3,dribbel:3,trible:3,drippel:3,triples:3,
+  dopple:2,doppler:2,dabbel:2,toppel:2,dubbel:2,doubles:2,
   single:1,einfach:1,einfache:1,s:1};
+const BULL=/^(bull|bulls|bully|bulle|bul|bool|boule)$/;
+// Multiplikator-Wort erkennen, auch leicht verhört ("trippl", "dopel")
+function multOf(w){
+  if(Object.hasOwn(MULT,w))return MULT[w];
+  if(w.length<5||wordNum(w)!==null)return 0;
+  for(const k of ["triple","tripel","trippel"])if(lev(w,k)<=1)return 3;
+  for(const k of ["doppel","double","doppelt"])if(lev(w,k)<=1)return 2;
+  return 0;
+}
 const MISS=/^(daneben|vorbei|miss|nichts|nix|fehlwurf|abpraller)$/;
 function clean(t){return t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu," ").replace(/\s+/g," ").trim();}
 // Text -> Liste von Darts {n: Feld 0..20|25, m: 1|2|3}
@@ -155,12 +172,13 @@ function parseDarts(text){
     const w=tok[i]; let c;
     if((c=w.match(/^([tds])(\d{1,2})$/))){push(+c[2],MULT[c[1]]);continue;}
     if((c=w.match(/^([23])x(\d{1,2})$/))){push(+c[2],+c[1]);continue;}
-    if(Object.hasOwn(MULT,w)){m=MULT[w];continue;}
-    if(w==="bullseye"){push(25,2);continue;}
-    if(/^(bull|bulls|bully|bulle)$/.test(w)){
-      if(/^(eye|ei|i|auge)$/.test(tok[i+1]||"")){i++;push(25,2);} else push(25,m===2?2:1);
+    if(/^(bullseye|bullseyes|bullauge|bullsai)$/.test(w)){push(25,2);continue;}
+    if(BULL.test(w)){
+      let j=i+1; if(tok[j]==="s")j++;
+      if(/^(eye|ei|i|ai|auge)$/.test(tok[j]||"")){i=j;push(25,2);} else push(25,m===2?2:1);
       continue;
     }
+    const mu=multOf(w); if(mu){m=mu;continue;}
     if(MISS.test(w)){push(0,1);continue;}
     const n=/^\d+$/.test(w)?+w:(w==="ein"||w==="eine"?null:wordNum(w));
     if(n===null)continue;
@@ -176,7 +194,7 @@ function lev(a,b){const d=Array.from({length:a.length+1},(_,i)=>[i]);for(let j=1
 function findName(text,names){
   const tok=clean(text).split(" ");
   for(let i=0;i<names.length;i++){const n=clean(names[i]); if(!n)continue;
-    for(const w of tok){ if(w===n||(n.length>=4&&w.length>=3&&lev(w,n)<=1&&wordNum(w)===null&&!Object.hasOwn(MULT,w)))return i; }
+    for(const w of tok){ if(w===n||(n.length>=4&&w.length>=3&&lev(w,n)<=1&&wordNum(w)===null&&!multOf(w)&&!BULL.test(w)))return i; }
   }
   return -1;
 }
@@ -223,11 +241,12 @@ function stats(legs,nP){
 /* ===================== Zustand ===================== */
 const $=id=>document.getElementById(id);
 const LS="dartzaehler.schlank.v1";
-let S={players:["Spieler 1","Spieler 2"],start:501,doubleOut:true,say:false,legs:[],events:[],starter:0,running:false};
+let S={players:["Spieler 1","Spieler 2"],start:501,doubleOut:true,say:false,finishCall:false,music:5,legs:[],events:[],starter:0,running:false};
 try{const raw=JSON.parse(localStorage.getItem(LS)||"null"); if(raw&&Array.isArray(raw.players))S=Object.assign(S,raw);}catch(e){}
 function save(){try{localStorage.setItem(LS,JSON.stringify(S));}catch(e){}}
 const R=()=>replay(S.events,S.players.length,S.start,S.doubleOut,S.starter);
-let mult=1, listening=false, rec=null, speaking=false, wake=null;
+let mult=1, listening=false, rec=null, recActive=false, wake=null, actx=null, outPending=0, outChain=Promise.resolve();
+const blocked=()=>outPending>0; // Ton läuft: Mikro pausiert
 
 /* ===================== Spielablauf ===================== */
 function addDarts(list,note){
@@ -238,7 +257,10 @@ function addDarts(list,note){
     const after=R();
     if(after.visits.length>before.visits.length){ // Aufnahme beendet
       const v=after.visits[after.visits.length-1];
-      speak(v.win?S.players[v.p]+", Game Shot!":v.bust?"Überworfen":vScore(v)+". Rest "+after.rest[v.p]);
+      const sc=vScore(v), parts=[];
+      if(S.say)parts.push(v.win?S.players[v.p]+", Game Shot!":v.bust?"Überworfen":sc+". Rest "+after.rest[v.p]);
+      if(S.finishCall&&after.winner<0){ const nx=after.turn, rr=after.rest[nx]; if(rr<=170)parts.push(S.players[nx]+", "+rr+" Rest"); }
+      output(S.music&&sc>=100?S.music:0, parts.join(". "));
       break; // weitere Darts im selben Satz gehören nicht mehr zu dieser Aufnahme
     }
   }
@@ -269,30 +291,68 @@ function heard(a,b){const h=$("heard");h.textContent="";const s=document.createE
 
 /* ===================== Sprache ===================== */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-function micUI(t){$("dot").classList.toggle("live",listening&&!speaking);$("micText").textContent=t||(listening?"Ich höre zu …":"Mikro aus");$("btnMic").textContent=listening?"Mikro aus":"Mikro an";}
+function micUI(t){
+  $("dot").classList.toggle("live",listening&&!blocked());
+  $("micText").textContent=t||(blocked()?"Ton läuft, Mikro pausiert …":listening?"Ich höre zu …":"Mikro aus");
+  $("btnMic").textContent=listening?"Mikro aus":"Mikro an";
+}
 function startRec(){
   if(!SR){micUI("Dieser Browser kann keine Spracherkennung. Bitte Chrome nutzen oder das Tastenfeld.");return;}
   if(!window.isSecureContext){micUI("Fürs Mikrofon muss die Seite über https:// laufen.");return;}
   listening=true;
   if(!rec){
-    rec=new SR(); rec.lang="de-DE"; rec.continuous=true; rec.interimResults=false; rec.maxAlternatives=4;
-    rec.onresult=e=>{ for(let i=e.resultIndex;i<e.results.length;i++){ const r=e.results[i]; if(!r.isFinal)continue;
-      const alts=[]; for(let k=0;k<r.length;k++)if(r[k].transcript.trim())alts.push(r[k].transcript.trim()); if(alts.length)onSpeech(alts); } };
+    rec=new SR(); rec.lang="de-DE"; rec.continuous=true; rec.interimResults=true; rec.maxAlternatives=8;
+    rec.onstart=()=>{recActive=true;};
+    rec.onresult=e=>{ for(let i=e.resultIndex;i<e.results.length;i++){ const r=e.results[i];
+      if(!r.isFinal){ if(r[0]&&r[0].transcript.trim())micUI("Höre: "+r[0].transcript.trim()); continue; }
+      const alts=[]; for(let k=0;k<r.length;k++)if(r[k].transcript.trim())alts.push(r[k].transcript.trim());
+      micUI(); if(alts.length)onSpeech(alts); } };
     rec.onerror=e=>{ if(e.error==="not-allowed"||e.error==="service-not-allowed"){listening=false;micUI("Kein Zugriff aufs Mikrofon. Bitte in den Website-Einstellungen von Chrome erlauben.");}
       else if(e.error==="network"){micUI("Spracherkennung braucht Internet. Verbindung prüfen.");} };
-    rec.onend=()=>{ if(listening&&!speaking)setTimeout(kick,300); };
+    rec.onend=()=>{ recActive=false; setTimeout(kick,50); }; // sofort wieder zuhören, damit nichts verloren geht
+    setInterval(()=>{ if(listening&&!blocked()&&!recActive)kick(); },1500); // Wachhund, falls Chrome das Zuhören still beendet
   }
   kick(); micUI();
 }
-function kick(){ if(!listening||speaking)return; try{rec.start();}catch(e){} }
+function kick(){ if(!listening||blocked()||recActive)return; try{rec.start();}catch(e){} }
 function stopRec(){listening=false; try{rec&&rec.abort();}catch(e){} micUI();}
-function speak(t){
-  if(!S.say||!window.speechSynthesis)return;
-  const u=new SpeechSynthesisUtterance(t);u.lang="de-DE";
-  speaking=true; try{rec&&rec.abort();}catch(e){} micUI();
-  u.onend=u.onerror=()=>{speaking=false;micUI();setTimeout(kick,300);};
-  speechSynthesis.cancel();speechSynthesis.speak(u);
+
+/* ===================== Ton: Musik und Ansagen ===================== */
+function unlockAudio(){ try{ actx=actx||new (window.AudioContext||window.webkitAudioContext)(); actx.resume(); }catch(e){} }
+// Musik und Ansage nacheinander abspielen; solange ist das Mikro pausiert, damit es sich nicht selbst hört
+function output(musicSec,text){
+  if(!musicSec&&!text)return;
+  outPending++; try{rec&&rec.abort();}catch(e){} micUI();
+  outChain=outChain.then(async()=>{ if(musicSec)await playMusic(musicSec); if(text)await sayText(text); })
+    .catch(()=>{}).then(()=>{ outPending--; micUI(); if(!blocked())setTimeout(kick,150); });
 }
+function sayText(t){ return new Promise(res=>{
+  if(!window.speechSynthesis)return res();
+  const u=new SpeechSynthesisUtterance(t); u.lang="de-DE";
+  let done=false; const fin=()=>{ if(!done){done=true;res();} };
+  u.onend=u.onerror=fin; setTimeout(fin,3000+t.length*120); // Sicherung, falls Android kein Ende meldet
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+});}
+// Eigener kleiner Jingle, direkt im Browser erzeugt (keine Audiodatei nötig)
+function playMusic(sec){ return new Promise(res=>{
+  try{
+    unlockAudio(); const t0=actx.currentTime+0.05, G=actx.createGain();
+    G.gain.setValueAtTime(0.0001,t0); G.gain.exponentialRampToValueAtTime(0.6,t0+0.04);
+    G.gain.setValueAtTime(0.6,t0+sec-0.7); G.gain.exponentialRampToValueAtTime(0.0001,t0+sec); G.connect(actx.destination);
+    const tone=(midi,type,t,dur,vol)=>{ const o=actx.createOscillator(), g=actx.createGain(); o.type=type; o.frequency.value=440*Math.pow(2,(midi-69)/12);
+      g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(0.001,t+dur); o.connect(g); g.connect(G); o.start(t); o.stop(t+dur+0.02); };
+    const kick=t=>{ const o=actx.createOscillator(), g=actx.createGain(); o.frequency.setValueAtTime(150,t); o.frequency.exponentialRampToValueAtTime(45,t+0.12);
+      g.gain.setValueAtTime(0.9,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.16); o.connect(g); g.connect(G); o.start(t); o.stop(t+0.18); };
+    const step=60/140/2; // Achtel bei 140 bpm
+    const lead=[72,76,79,84,79,76,79,84, 74,77,81,86,81,77,81,86, 72,76,79,84,79,76,79,84, 79,83,86,91,86,83,79,74];
+    const bass=[36,38,36,43];
+    for(let i=0;i*step<sec-0.1;i++){ const t=t0+i*step;
+      tone(lead[i%32],"square",t,step*0.9,0.11);
+      if(i%2===0){ kick(t); tone(bass[Math.floor(i/8)%4]+12,"sawtooth",t,step*1.8,0.16); }
+    }
+    setTimeout(()=>{ try{G.disconnect();}catch(e){} res(); },sec*1000+120);
+  }catch(e){res();}
+});}
 
 /* ===================== Oberfläche ===================== */
 function renderSetup(){
@@ -350,10 +410,21 @@ function buildPad(){
   mk("25",()=>tap(25,1));mk("Bull",()=>tap(25,2));mk("Daneben",()=>tap(0,1),"wide");
   syncMult();
 }
+function buildSound(){
+  [["Aus",0],["5 Sekunden",5],["10 Sekunden",10]].forEach(([t,v])=>{const b=document.createElement("button");b.textContent=t;b.dataset.v=v;
+    b.onclick=()=>{S.music=v;save();syncSound();unlockAudio();};$("musicSel").append(b);});
+  $("btnFinish").onclick=()=>{S.finishCall=!S.finishCall;save();syncSound();
+    if(S.finishCall){const r=R(), rr=r.rest[r.turn]; if(r.winner<0&&!r.cur&&rr<=170)output(0,S.players[r.turn]+", "+rr+" Rest");}};
+  syncSound();
+}
+function syncSound(){
+  for(const b of $("musicSel").children)b.classList.toggle("on",+b.dataset.v===S.music);
+  const f=$("btnFinish");f.classList.toggle("on",S.finishCall);f.setAttribute("aria-pressed",S.finishCall);f.textContent="Finish-Ansage: "+(S.finishCall?"an":"aus");
+}
 function syncMult(){for(const b of $("mult").children)b.classList.toggle("on",+b.dataset.m===mult);}
 function tap(n,m){mult=1;syncMult();addDarts([{n,m}],"per Tastenfeld");}
 function show(game){$("setup").hidden=game;$("game").hidden=!game;}
-async function enter(){show(true);render();startRec();try{wake=await navigator.wakeLock?.request("screen");}catch(e){}}
+async function enter(){unlockAudio();show(true);render();syncSound();startRec();try{wake=await navigator.wakeLock?.request("screen");}catch(e){}}
 
 $("btnAdd").onclick=()=>{S.players.push("Spieler "+(S.players.length+1));S.running=false;save();renderSetup();};
 $("btnStart").onclick=()=>{
@@ -367,9 +438,9 @@ $("btnStats").onclick=()=>{const p=$("statsPanel");p.hidden=!p.hidden;render();i
 $("btnEnd").onclick=()=>{stopRec();try{wake&&wake.release();}catch(e){}show(false);renderSetup();};
 $("btnNextLeg").onclick=()=>{const r=R();S.legs.push({visits:r.visits,winner:r.winner});S.events=[];S.starter=(S.starter+1)%S.players.length;save();$("win").classList.remove("show");render();};
 $("btnWinUndo").onclick=()=>{$("win").classList.remove("show");undo();};
-document.addEventListener("visibilitychange",async()=>{ if(!document.hidden&&!$("game").hidden){try{wake=await navigator.wakeLock?.request("screen");}catch(e){} kick();} });
+document.addEventListener("visibilitychange",async()=>{ if(!document.hidden&&!$("game").hidden){try{wake=await navigator.wakeLock?.request("screen");}catch(e){} recActive=false;kick();} });
 
-buildPad();renderSetup();show(false);
+buildPad();buildSound();renderSetup();show(false);
 </script>
 </body>
 </html>
