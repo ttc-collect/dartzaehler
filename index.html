@@ -57,7 +57,7 @@ label{font-size:14px;color:var(--dim);display:flex;gap:8px;align-items:center}
 .mult{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .pad{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
 .pad button{font:600 20px var(--display);padding:10px 0}
-.pad .wide{grid-column:span 2}
+.pad .wide{grid-column:span 3}
 .tbl{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
 th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
@@ -67,6 +67,16 @@ thead th{color:var(--ink);font-weight:600}
 #win.show{display:flex}
 #win .panel{max-width:360px;width:100%;text-align:center;align-items:stretch}
 #win h2{font:800 44px/1 var(--display);margin:0;color:var(--brass);text-transform:uppercase}
+/* Im Spiel kompakt: Karten und Tastenfeld passen ohne Scrollen auf den Bildschirm */
+body.playing h1,body.playing #ver{display:none}
+body.playing main{padding-top:10px;gap:10px}
+body.playing section{gap:10px}
+body.playing .card{padding:8px 10px}
+body.playing .card .rest{font-size:50px}
+body.playing .card .dr span{font-size:18px;min-height:26px}
+.padpanel{padding:10px;gap:8px}
+.padpanel .mult button{padding:8px 0}
+.padpanel .pad button{padding:7px 0}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -74,7 +84,7 @@ thead th{color:var(--ink);font-weight:600}
 <body>
 <main>
   <h1>Dart<span>zähler</span></h1>
-  <p class="dim" id="ver">Version 7 · 14.12. 14:19</p>
+  <p class="dim" id="ver">Version 8 · 14.12. 14:24</p>
 
   <section id="setup">
     <div class="panel">
@@ -99,6 +109,10 @@ thead th{color:var(--ink);font-weight:600}
 
   <section id="game" hidden>
     <div class="cards" id="cards"></div>
+    <div class="panel padpanel">
+      <div class="mult" id="mult"></div>
+      <div class="pad" id="pad"></div>
+    </div>
     <div class="panel">
       <div class="mic"><i class="dot" id="dot"></i><span id="micText" class="dim">Mikro aus</span></div>
       <p class="heard" id="heard">&nbsp;</p>
@@ -114,10 +128,6 @@ thead th{color:var(--ink);font-weight:600}
       </div>
       <input type="file" id="musicFile" accept="audio/*" hidden>
       <p class="dim" id="musicName">Aktuell: Standard-Jingle</p>
-    </div>
-    <div class="panel">
-      <div class="mult" id="mult"></div>
-      <div class="pad" id="pad"></div>
     </div>
     <div class="row">
       <button id="btnUndo">↶ Dart zurück</button>
@@ -472,7 +482,7 @@ function syncSound(){
 }
 function syncMult(){for(const b of $("mult").children)b.classList.toggle("on",+b.dataset.m===mult);}
 function tap(n,m){mult=1;syncMult();addDarts([{n,m}],"per Tastenfeld");}
-function show(game){$("setup").hidden=game;$("game").hidden=!game;}
+function show(game){$("setup").hidden=game;$("game").hidden=!game;document.body.classList.toggle("playing",game);}
 async function enter(){unlockAudio();show(true);render();syncSound();startRec();try{wake=await navigator.wakeLock?.request("screen");}catch(e){}}
 
 $("btnAdd").onclick=()=>{S.players.push("Spieler "+(S.players.length+1));S.running=false;save();renderSetup();};
