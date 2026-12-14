@@ -84,7 +84,7 @@ body.playing .card .dr span{font-size:18px;min-height:26px}
 <body>
 <main>
   <h1>Dart<span>zähler</span></h1>
-  <p class="dim" id="ver">Version 8 · 14.12. 14:24</p>
+  <p class="dim" id="ver">Version 9 · 14.12. 14:28</p>
 
   <section id="setup">
     <div class="panel">
@@ -306,16 +306,20 @@ function addDarts(list,note){
 function undo(){ if(!S.events.length)return; S.events.pop(); while(S.events.length&&S.events[S.events.length-1].turn!==undefined)S.events.pop(); save(); render(); }
 function setTurn(i){ const r=R(); if(r.cur||r.winner>=0||r.turn===i)return; S.events.push({turn:i}); save(); render(); }
 function onSpeech(alts){
-  // erste Alternative nehmen, die etwas Verwertbares enthält
+  // erste verwertbare Deutung nehmen ...
+  let best=null;
   for(const text of alts){
     if(isUndo(text)){undo();heard("„"+text+"“","Letzter Dart zurückgenommen.");return;}
     const who=findName(text,S.players), darts=parseDarts(text);
-    if(who<0&&!darts.length)continue;
-    if(who>=0)setTurn(who);
-    if(darts.length)addDarts(darts,"„"+text+"“"); else heard("„"+text+"“",S.players[who]+" wirft.");
-    return;
+    if(who>=0||darts.length){best={text,who,darts};break;}
   }
-  heard("„"+alts[0]+"“","Nicht verstanden.");
+  if(!best){heard("„"+alts[0]+"“","Nicht verstanden.");return;}
+  // ... aber eine spätere vorziehen, wenn sie dieselben Darts plus weitere enthält (z. B. "2020" gegen "20 20 20")
+  const sub=(a,b)=>{let i=0;for(const d of b)if(i<a.length&&a[i].n===d.n&&a[i].m===d.m)i++;return i===a.length;};
+  for(const text of alts){ const darts=parseDarts(text);
+    if(darts.length>best.darts.length&&darts.length<=3&&sub(best.darts,darts))best={text,who:best.who,darts}; }
+  if(best.who>=0)setTurn(best.who);
+  if(best.darts.length)addDarts(best.darts,"„"+best.text+"“"); else heard("„"+best.text+"“",S.players[best.who]+" wirft.");
 }
 function heard(a,b){const h=$("heard");h.textContent="";const s=document.createElement("b");s.textContent=b;h.append(s," ",a||"");}
 
