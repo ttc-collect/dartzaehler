@@ -54,6 +54,7 @@ label{font-size:14px;color:var(--dim);display:flex;gap:8px;align-items:center}
 .cm i{display:block;font-style:normal;font-size:10px;color:var(--dim)}
 .cm b{display:block;font:600 14px/1.1 var(--display);min-height:15px}
 .cm .cl{background:var(--green)} .cm .cl i{color:#e6fff2}
+.card .way{color:var(--brass);font-weight:600}
 .mic{display:flex;gap:10px;align-items:center}
 .dot{width:12px;height:12px;border-radius:50%;background:var(--line);flex:none}
 .dot.live{background:var(--red);animation:pulse 1.2s infinite}
@@ -99,7 +100,7 @@ body.playing .many .card .st{font-size:11px}
 <body>
 <main>
   <h1>Dart<span>zähler</span></h1>
-  <p class="dim" id="ver">Version 16 · 15.12. 12:55</p>
+  <p class="dim" id="ver">Version 17 · 15.12. 13:05</p>
 
   <section id="setup">
     <div class="panel">
@@ -155,7 +156,7 @@ body.playing .many .card .st{font-size:11px}
     </div>
     <div class="panel">
       <button id="btnFinish" aria-pressed="false">Finish-Ansage: aus</button>
-      <p class="dim">Liest ab 170 Rest vor, wer dran ist und wie viel er noch braucht.</p>
+      <p class="dim">Liest ab 170 Rest vor, wer dran ist, wie viel er noch braucht und bei Double Out den üblichen Weg.</p>
       <p class="dim" id="musicLbl">Musik bei Aufnahmen ab 100 Punkten</p>
       <div class="mult" id="musicSel" role="group" aria-labelledby="musicLbl" style="grid-template-columns:repeat(2,1fr)"></div>
       <div class="row">
@@ -353,6 +354,24 @@ function mergeStats(a,b){
   a.fields=a.fields||{}; for(const k in b.fields)a.fields[k]=(a.fields[k]||0)+b.fields[k];
   return a;
 }
+// Übliche Checkout-Wege für Double Out (3 Darts in der Hand)
+const OUTS=Object.fromEntries(("170:T20 T20 Bull,167:T20 T19 Bull,164:T20 T18 Bull,161:T20 T17 Bull,160:T20 T20 D20,158:T20 T20 D19,157:T20 T19 D20,156:T20 T20 D18,155:T20 T19 D19,154:T20 T18 D20,153:T20 T19 D18,152:T20 T20 D16,151:T20 T17 D20,150:T20 T18 D18,"+
+"149:T20 T19 D16,148:T20 T16 D20,147:T20 T17 D18,146:T20 T18 D16,145:T20 T15 D20,144:T20 T20 D12,143:T20 T17 D16,142:T20 T14 D20,141:T20 T19 D12,140:T20 T20 D10,139:T19 T14 D20,138:T20 T18 D12,137:T20 T19 D10,136:T20 T20 D8,135:T20 T17 D12,134:T20 T14 D16,133:T20 T19 D8,132:T20 T16 D12,131:T20 T13 D16,130:T20 T18 D8,"+
+"129:T19 T16 D12,128:T18 T14 D16,127:T20 T17 D8,126:T19 T19 D6,125:25 T20 D20,124:T20 T16 D8,123:T19 T16 D9,122:T18 T18 D7,121:T20 T11 D14,120:T20 20 D20,119:T19 T12 D13,118:T20 18 D20,117:T20 17 D20,116:T20 16 D20,115:T20 15 D20,114:T20 14 D20,113:T20 13 D20,112:T20 12 D20,111:T20 19 D16,110:T20 18 D16,"+
+"109:T20 9 D20,108:T20 16 D16,107:T19 10 D20,106:T20 6 D20,105:T20 13 D16,104:T18 18 D16,103:T20 3 D20,102:T20 10 D16,101:T17 10 D20,100:T20 D20,99:T19 10 D16,98:T20 D19,97:T19 D20,96:T20 D18,95:T19 D19,94:T18 D20,93:T19 D18,92:T20 D16,91:T17 D20,90:T18 D18,"+
+"89:T19 D16,88:T16 D20,87:T17 D18,86:T18 D16,85:T15 D20,84:T20 D12,83:T17 D16,82:T14 D20,81:T19 D12,80:T20 D10,79:T13 D20,78:T18 D12,77:T19 D10,76:T20 D8,75:T17 D12,74:T14 D16,73:T19 D8,72:T16 D12,71:T13 D16,70:T18 D8,"+
+"69:T19 D6,68:T20 D4,67:T17 D8,66:T10 D18,65:T19 D4,64:T16 D8,63:T13 D12,62:T10 D16,61:T15 D8,60:20 D20,59:19 D20,58:18 D20,57:17 D20,56:16 D20,55:15 D20,54:14 D20,53:13 D20,52:12 D20,51:11 D20,50:10 D20,"+
+"49:9 D20,48:8 D20,47:15 D16,46:6 D20,45:13 D16,44:12 D16,43:11 D16,42:10 D16,41:9 D16,"+
+"39:7 D16,37:5 D16,35:3 D16,33:1 D16,31:15 D8,29:13 D8,27:11 D8,25:9 D8,23:7 D8,21:5 D8,19:3 D8,17:1 D8,15:7 D4,13:5 D4,11:3 D4,9:1 D4,7:3 D2,5:1 D2,3:1 D1").split(",").map(e=>{const [k,v]=e.split(":");return [k,v.split(" ")];}));
+function route(rest,left){
+  if(rest<2||rest>170)return null;
+  if(rest===50&&left===1)return ["Bull"];
+  if(rest<=40&&rest%2===0)return ["D"+rest/2];
+  const r=OUTS[rest]; if(r&&r.length<=left)return r;
+  if(left===2&&rest>50){ const x=rest-50; if(x<=20)return [""+x,"Bull"]; if(x%3===0&&x/3<=20)return ["T"+x/3,"Bull"]; }
+  return null;
+}
+const sayRoute=r=>r.map(x=>x==="Bull"?"Bullseye":x[0]==="T"?"Triple "+x.slice(1):x[0]==="D"?"Doppel "+x.slice(1):x).join(", ");
 //LOGIC-END
 </script>
 
@@ -397,7 +416,7 @@ function addDarts(list,note){
       const md=S.mode;
       if(S.say){ parts.push(v.win&&md!=="high"?S.players[v.p]+", Game Shot!":v.bust?"Überworfen":md==="x01"?sc+". Rest "+after.rest[v.p]:md==="high"?sc+". Gesamt "+after.pts[v.p]:(md==="cricket"?v.marks:v.hits)+" Treffer");
         if(md==="high"&&after.winner>=0)parts.push(S.players[after.winner]+" gewinnt"); }
-      if(S.finishCall&&md==="x01"&&after.winner<0){ const nx=after.turn, rr=after.rest[nx]; if(rr<=170)parts.push(S.players[nx]+", "+rr+" Rest"); }
+      if(S.finishCall&&md==="x01"&&after.winner<0){ const nx=after.turn, rr=after.rest[nx]; if(rr<=170){ const w=S.outMode==="double"?route(rr,3):null; parts.push(S.players[nx]+", "+rr+" Rest"+(w?". "+sayRoute(w):"")); } }
       output(S.music&&(md==="x01"||md==="high")&&sc>=100?S.music:0, parts.join(". "));
       break; // weitere Darts im selben Satz gehören nicht mehr zu dieser Aufnahme
     }
@@ -564,6 +583,8 @@ function render(){
     const v=mine||(up?null:last); // wer dran ist, startet mit leeren Feldern
     for(let k=0;k<3;k++){const sp=document.createElement("span");sp.textContent=v&&v.darts[k]?label(v.darts[k]):"";dr.append(sp);}
     c.append(dr);
+    if(md==="x01"&&S.outMode==="double"&&up&&r.isIn[i]){ const w=route(r.rest[i],3-(mine?mine.darts.length:0));
+      if(w){ const wd=document.createElement("div");wd.className="st way";wd.textContent=(many?"":"Weg: ")+w.join(" · ");c.append(wd); } }
     const sd=document.createElement("div");sd.className="st";
     sd.textContent=md==="x01"?(!r.isIn[i]?"noch nicht drin":last&&!many?"zuletzt "+(last.bust?"Bust":vScore(last)):"")
       :md==="high"?"Runde "+Math.min(r.rounds[i]+1,S.rounds)+"/"+S.rounds
@@ -615,7 +636,7 @@ function buildSound(){
   [["Aus",0],["5 Sekunden",5],["10 Sekunden",10],["20 Sekunden",20]].forEach(([t,v])=>{const b=document.createElement("button");b.textContent=t;b.dataset.v=v;
     b.onclick=()=>{S.music=v;save();syncSound();unlockAudio();};$("musicSel").append(b);});
   $("btnFinish").onclick=()=>{S.finishCall=!S.finishCall;save();syncSound();
-    if(S.finishCall&&S.mode==="x01"){const r=R(), rr=r.rest[r.turn]; if(r.winner<0&&!r.cur&&rr<=170)output(0,S.players[r.turn]+", "+rr+" Rest");}};
+    if(S.finishCall&&S.mode==="x01"){const r=R(), rr=r.rest[r.turn]; if(r.winner<0&&!r.cur&&rr<=170){const w=S.outMode==="double"?route(rr,3):null;output(0,S.players[r.turn]+", "+rr+" Rest"+(w?". "+sayRoute(w):""));}}};
   $("btnPick").onclick=()=>$("musicFile").click();
   $("musicFile").onchange=async e=>{ const f=e.target.files[0]; if(!f)return; unlockAudio();
     try{ await useMusic(f,f.name); await idbDo("readwrite",st=>st.put({blob:f,name:f.name},"music")); if(!S.music){S.music=5;save();syncSound();} output(Math.min(S.music,5),""); }
