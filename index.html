@@ -100,7 +100,7 @@ body.playing .many .card .st{font-size:11px}
 <body>
 <main>
   <h1>Dart<span>zähler</span></h1>
-  <p class="dim" id="ver">Version 17 · 15.12. 13:05</p>
+  <p class="dim" id="ver">Version 18 · 15.12. 13:15</p>
 
   <section id="setup">
     <div class="panel">
@@ -400,6 +400,15 @@ function allTime(names,r){
 }
 const R=()=>replay(S.events,{mode:S.mode,nP:S.players.length,starter:S.starter,start:S.start,inMode:S.inMode,outMode:S.outMode,cut:S.cut,rounds:S.rounds});
 let seen={}; // Zwischenstände je Ansage
+// Chrome auf Android wiederholt in einer Zuhör-Sitzung alles bisher Gesagte ("14", dann "14 15", dann "14 15 20").
+// Deshalb merken, was schon verarbeitet ist, und nur das Neue auswerten.
+const ANDROID=/Android/i.test(navigator.userAgent); let prevFinal=[];
+function onlyNew(t){
+  if(!ANDROID||!prevFinal.length)return t;
+  const raw=t.trim().split(/\s+/), low=raw.map(w=>w.toLowerCase());
+  if(low.length>=prevFinal.length&&prevFinal.every((w,k)=>low[k]===w))return raw.slice(prevFinal.length).join(" ");
+  return t;
+}
 let mult=1, listening=false, rec=null, recActive=false, wake=null, actx=null, outPending=0, outChain=Promise.resolve();
 const blocked=()=>outPending>0; // Ton läuft: Mikro pausiert
 
@@ -464,11 +473,15 @@ function startRec(){
   listening=true;
   if(!rec){
     rec=new SR(); rec.lang="de-DE"; rec.continuous=true; rec.interimResults=true; rec.maxAlternatives=8;
-    rec.onstart=()=>{recActive=true;seen={};};
+    rec.onstart=()=>{recActive=true;seen={};prevFinal=[];};
     rec.onresult=e=>{ for(let i=e.resultIndex;i<e.results.length;i++){ const r=e.results[i];
       if(!r.isFinal){ const tx=r[0]?r[0].transcript.trim():""; if(tx){micUI("Höre: "+tx);(seen[i]=seen[i]||[]).includes(tx)||seen[i].push(tx);} continue; }
       const alts=[]; for(let k=0;k<r.length;k++)if(r[k].transcript.trim())alts.push(r[k].transcript.trim());
-      micUI(); if(alts.length)onSpeech(alts,seen[i]); delete seen[i]; } };
+      micUI();
+      if(alts.length){ const first=onlyNew(alts[0]), fresh=alts.map(onlyNew).filter(Boolean), im=(seen[i]||[]).map(onlyNew).filter(Boolean);
+        prevFinal=alts[0].toLowerCase().split(/\s+/);
+        if(first&&fresh.length)onSpeech(fresh,im); }
+      delete seen[i]; } };
     rec.onerror=e=>{ if(e.error==="not-allowed"||e.error==="service-not-allowed"){listening=false;micUI("Kein Zugriff aufs Mikrofon. Bitte in den Website-Einstellungen von Chrome erlauben.");}
       else if(e.error==="network"){micUI("Spracherkennung braucht Internet. Verbindung prüfen.");} };
     rec.onend=()=>{ recActive=false; setTimeout(kick,50); }; // sofort wieder zuhören, damit nichts verloren geht
